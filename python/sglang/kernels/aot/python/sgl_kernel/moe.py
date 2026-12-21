@@ -87,6 +87,8 @@ def moe_sum_reduce(
     output_tensor,
     routed_scaling_factor=0,
 ):
+    if input_tensor.shape[0] == 0:
+        return
     torch.ops.sgl_kernel.moe_sum_reduce.default(
         input_tensor,
         output_tensor,
@@ -222,6 +224,8 @@ def fused_qk_norm_rope(
     attention_factor: float,
     rotary_dim: Optional[int] = None,
 ) -> None:
+    if qkv.shape[0] == 0:
+        return
     torch.ops.sgl_kernel.fused_qk_norm_rope(
         qkv,
         num_heads_q,

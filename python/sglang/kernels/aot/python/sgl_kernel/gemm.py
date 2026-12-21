@@ -4,6 +4,8 @@ import torch
 
 
 def int8_scaled_mm(mat_a, mat_b, scales_a, scales_b, out_dtype, bias=None):
+    if mat_a.shape[0] == 0:
+        return mat_a.new_empty((0, mat_b.shape[1]), dtype=out_dtype)
     return torch.ops.sgl_kernel.int8_scaled_mm.default(
         mat_a,
         mat_b,
@@ -15,6 +17,8 @@ def int8_scaled_mm(mat_a, mat_b, scales_a, scales_b, out_dtype, bias=None):
 
 
 def fp8_scaled_mm(mat_a, mat_b, scales_a, scales_b, out_dtype, bias=None):
+    if mat_a.shape[0] == 0:
+        return mat_a.new_empty((0, mat_b.shape[1]), dtype=out_dtype)
     return torch.ops.sgl_kernel.fp8_scaled_mm.default(
         mat_a,
         mat_b,
