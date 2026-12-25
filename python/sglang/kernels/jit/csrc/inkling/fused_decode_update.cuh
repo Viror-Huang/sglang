@@ -11,7 +11,9 @@
 // Working slots and ping-pong track slots are pairwise-distinct, so writes never race.
 // Cache history is loaded to registers BEFORE any write (RAW-safe). 2 channels/thread
 // as bf16x2; conv accumulates in fp32 (matches the fp32 reference), update is a
-// bit-exact bf16 move. Requires bf16 + even D + channel-contiguous cache/x/y.
+// bit-exact bf16 move. Requires bf16 + even D + channel-contiguous cache/x/y with
+// 4-byte-aligned bf16x2 accesses; the Python dispatcher falls back to Triton for
+// channel-contiguous views that do not satisfy the alignment requirement.
 #include <sgl_kernel/tensor.h>  // For TensorMatcher, SymbolicSize, SymbolicDevice
 #include <sgl_kernel/utils.h>   // For RuntimeCheck, div_ceil
 
@@ -148,13 +150,29 @@ struct FusedDecodeUpdateKernel {
     dev.set_options<kDLGPU>();
     Wd.set_value(W);
     W1s.set_value(W - 1);
+    constexpr int64_t kBf16x2Alignment = 4;
 
-    TensorMatcher({T, D}).with_strides({-1, 1}).with_dtype<DType>().with_device(dev).verify(x);
-    TensorMatcher({-1, W1s, D}).with_strides({-1, -1, 1}).with_dtype<DType>().with_device(dev).verify(cache);
+    TensorMatcher({T, D})
+        .with_strides({-1, 1})
+        .with_dtype<DType>()
+        .with_device(dev)
+        .ensure_alignment(kBf16x2Alignment)
+        .verify(x);
+    TensorMatcher({-1, W1s, D})
+        .with_strides({-1, -1, 1})
+        .with_dtype<DType>()
+        .with_device(dev)
+        .ensure_alignment(kBf16x2Alignment)
+        .verify(cache);
     TensorMatcher({T}).with_dtype<int32_t>().with_device(dev).verify(cache_indices);
     TensorMatcher({T}).with_device(dev).verify(cache_mask);
     TensorMatcher({D, Wd}).with_strides({-1, 1}).with_dtype<DType>().with_device(dev).verify(weight);
-    TensorMatcher({T, D}).with_strides({-1, 1}).with_dtype<DType>().with_device(dev).verify(y);
+    TensorMatcher({T, D})
+        .with_strides({-1, 1})
+        .with_dtype<DType>()
+        .with_device(dev)
+        .ensure_alignment(kBf16x2Alignment)
+        .verify(y);
     RuntimeCheck(sizeof(DType) == 2, "fused_decode: bf16x2 kernel requires 16-bit dtype");
     RuntimeCheck(D.unwrap() % 2 == 0, "fused_decode: D must be even for the bf16x2 kernel");
     RuntimeCheck(cache.stride(2) == 1, "fused_decode: cache must be channel-contiguous");

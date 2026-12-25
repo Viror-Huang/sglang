@@ -12,6 +12,16 @@ _PDL = is_arch_support_pdl()
 PAD_SLOT_ID = -1
 
 
+def _is_bf16x2_aligned(tensor: torch.Tensor) -> bool:
+    """Whether every bf16 pair accessed across outer dimensions is 4-byte aligned."""
+    if tensor.data_ptr() % 4 != 0:
+        return False
+    return all(
+        tensor.size(dim) == 1 or tensor.stride(dim) % 2 == 0
+        for dim in range(tensor.ndim - 1)
+    )
+
+
 class SconvDecodeMetadata(TypedDict):
     cache_mask: torch.Tensor
     safe_idx: torch.Tensor
@@ -1001,6 +1011,8 @@ def fused_causal_conv1d_update_decode(
         and D % 2 == 0
         and x.stride(1) == 1
         and sconv_cache.stride(2) == 1
+        and _is_bf16x2_aligned(x)
+        and _is_bf16x2_aligned(sconv_cache)
     ):
         from sglang.kernels.ops.mamba.inkling_sconv import (
             fused_causal_conv1d_update_decode as _cuda_fused_decode,
