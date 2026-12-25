@@ -3885,6 +3885,14 @@ class TestNgramExternalSamArgs(CustomTestCase):
             handle_speculative_decoding(args)
         self.assertIn("external-corpus-max-tokens", str(context.exception))
 
+    def test_deterministic_inference_rejects_ngram(self):
+        """The shared n-gram corpus cannot satisfy deterministic inference."""
+        args = self._make_dummy_ngram_args(enable_deterministic_inference=True)
+        with self.assertRaisesRegex(
+            ValueError, "not compatible with --enable-deterministic-inference"
+        ):
+            handle_speculative_decoding(args)
+
 
 class TestDecoupledSpecArgs(CustomTestCase):
     """Decoupled speculative-decoding CLI flags.

@@ -1933,6 +1933,13 @@ def _handle_eagle_family(server_args: ServerArgs) -> None:
 
 def _handle_ngram(server_args: ServerArgs) -> None:
     cfg = resolving_view(server_args)
+    if cfg.enable_deterministic_inference:
+        raise ValueError(
+            "NGRAM speculative decoding is not compatible with "
+            "--enable-deterministic-inference: the shared n-gram corpus makes "
+            "each draft tree depend on earlier requests. Disable deterministic "
+            "inference or use EAGLE/EAGLE3."
+        )
     if cfg.device not in ("cuda", "cpu", "xpu", "npu"):
         raise ValueError(
             "Ngram speculative decoding only supports CUDA, CPU, XPU, or NPU devices."

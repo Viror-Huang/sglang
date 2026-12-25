@@ -1049,6 +1049,7 @@ External corpus options use the same CPU suffix automaton (SAM) on every device:
 Notes:
 - Ngram speculative decoding supports CUDA, CPU, XPU, and Ascend NPU.
 - It currently **does not support** DP attention (`--attn-dp-size` > 1).
+- It cannot be combined with `--enable-deterministic-inference`: the n-gram corpus is shared across requests, so draft trees depend on earlier traffic.
 - It disables mixed chunked prefill. CPU and NPU also disable overlap scheduling.
 - If `--speculative-ngram-max-bfs-breadth > 1` (thus `speculative_eagle_topk > 1`) and `page_size > 1`, use `--attention-backend flashinfer` on CUDA, `--attention-backend ascend` on NPU, or `--attention-backend intel_xpu` on XPU.
 - BFS breadth bounds must satisfy `1 <= min <= max`. `PROB` uses the maximum as per-node top-k and ignores the minimum. A breadth of one can still produce branches when several suffix matches are merged.
