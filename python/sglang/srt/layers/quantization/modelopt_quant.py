@@ -702,9 +702,13 @@ class ModelOptFp8LinearMethod(LinearMethodBase):
                 input_scale=layer.input_scale,
                 bias=bias,
             )
+        use_flashinfer_bmm = (
+            layer.use_flashinfer_bmm
+            and not get_exec().deterministic.enable_deterministic_inference
+        )
         use_torch_scaled_mm = (
             self.should_use_torch_scaled_mm is not None
-            and layer.use_flashinfer_bmm
+            and use_flashinfer_bmm
             and self.should_use_torch_scaled_mm()
         )
         if self.use_sm120_fp8 and not use_torch_scaled_mm:
@@ -719,7 +723,7 @@ class ModelOptFp8LinearMethod(LinearMethodBase):
             )
             if output is not None:
                 return output
-        if layer.use_flashinfer_bmm:
+        if use_flashinfer_bmm:
             return apply_fp8_linear_bmm_flashinfer(
                 input=x,
                 weight=layer.weight,
