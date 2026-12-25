@@ -1624,6 +1624,7 @@ class NixlKVManager(StagingManagerMixin, CommonKVManager):
                 reqs_to_be_processed = list(room_transfer_infos.values())
                 # Sent after the loop, one pack-buffer window at a time.
                 dcp_reqs = []
+                staging_peers_this_pass = []
 
                 # Set when staging allocation/watermark is not yet ready and
                 # the chunk has been re-enqueued. We then break out of the
@@ -1634,6 +1635,8 @@ class NixlKVManager(StagingManagerMixin, CommonKVManager):
                 for req in reqs_to_be_processed:
                     assert room == req.room
                     if req.is_dummy:
+                        continue
+                    if req.agent_name in kv_chunk.completed_staging_peers:
                         continue
 
                     assert req.agent_name in self.decode_kv_args_table
@@ -1802,6 +1805,7 @@ class NixlKVManager(StagingManagerMixin, CommonKVManager):
                                     writer_id=req.agent_name,
                                     targets=[(req.endpoint, req.dst_port)],
                                 )
+                                staging_peers_this_pass.append(req.agent_name)
 
                     if kv_chunk.is_last_chunk:
                         dst_info = self.decode_kv_args_table[req.agent_name]
@@ -1859,6 +1863,7 @@ class NixlKVManager(StagingManagerMixin, CommonKVManager):
                         f"{NIXL_ERR_SETTLE_TIMEOUT_S}s after a peer handle failed"
                     )
 
+                kv_chunk.completed_staging_peers.update(staging_peers_this_pass)
                 if staging_deferred:
                     # Drain posted writes before the retry reuses this worker's
                     # packing buffers; the re-enqueued chunk stays counted.

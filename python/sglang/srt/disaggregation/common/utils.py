@@ -38,6 +38,9 @@ class TransferKVChunk:
     # The room's send record this chunk was counted in when queued (a
     # `SendRecord`); the worker reports the chunk finished to it only.
     send_record: Optional[object] = None
+    # NIXL staging peers whose writes, notifications, and last-chunk aux/state
+    # have settled; a deferred retry must not write their staging slots again.
+    completed_staging_peers: set[str] = dataclasses.field(default_factory=set)
 
 
 def bind_thread_to_device(gpu_id: int) -> None:

@@ -938,6 +938,95 @@ class TestNixlTransferWorker(CustomTestCase):
         self.assertNotIn(room, mgr.transfer_infos)
         self.assertNotIn(room, mgr._staging_outstanding)
 
+    def test_deferred_staging_chunk_retries_only_unfinished_peers(self):
+        """A deferred peer must not make completed peers receive the chunk twice.
+
+        Re-running a completed peer repeats its staging RDMA, CHUNK_READY and
+        last-chunk aux write, which can overwrite a reused staging slot.
+        """
+        for is_last_chunk in (False, True):
+            with self.subTest(is_last_chunk=is_last_chunk):
+                room = 28
+                mgr = self._make_staging_manager(room)
+                reqs = {}
+                peers = {}
+                for rank in range(2):
+                    peer_name = f"decode-{rank}"
+                    reqs[peer_name] = msgspec.structs.replace(
+                        _transfer_info(
+                            room,
+                            peer_name,
+                            port=6000 + rank,
+                            kv_index=100 + rank * 2,
+                            required=2,
+                        ),
+                        dst_kv_indices=np.array(
+                            [100 + rank * 2, 101 + rank * 2], dtype=np.int32
+                        ),
+                    )
+                    peer = SimpleNamespace(**vars(mgr.decode_kv_args_table["agent"]))
+                    peer.decode_tp_size = 2
+                    peer.decode_tp_rank = rank
+                    peer.staging_base_ptr = 0x8000
+                    peer.staging_total_size = 1 << 20
+                    peer.dst_kv_item_len = 64
+                    peers[peer_name] = peer
+                mgr.transfer_infos[room] = reqs
+                mgr.decode_kv_args_table = peers
+
+                ready_calls = []
+                not_ready_once = {"decode-1"}
+
+                def check_ready(req, page_start, num_pages, session_id):
+                    ready_calls.append(session_id)
+                    if session_id in not_ready_once:
+                        not_ready_once.discard(session_id)
+                        return False, 0, 0, 0, 0
+                    return True, 0, 0, 0, 0
+
+                strategy = SimpleNamespace(
+                    check_ready=check_ready, staging_buffer=object()
+                )
+                mgr._try_create_staging_strategy = MagicMock(return_value=strategy)
+                mgr.send_kvcache_staged = MagicMock(
+                    side_effect=lambda peer_name, *args, **kwargs: [f"kv-{peer_name}"]
+                )
+                mgr.send_chunk_ready = MagicMock()
+                mgr.send_aux = MagicMock(
+                    side_effect=lambda peer_name, *args: [f"aux-{peer_name}"]
+                )
+                mgr.conclude_transfer = MagicMock(wraps=mgr.conclude_transfer)
+
+                chunk = self._make_chunk(room, [1, 2], is_last_chunk=is_last_chunk)
+                self._run_staging_worker(mgr, [chunk])
+
+                self.assertEqual(ready_calls, ["decode-0", "decode-1", "decode-1"])
+                self.assertEqual(
+                    [c.args[0] for c in mgr.send_kvcache_staged.call_args_list],
+                    ["decode-0", "decode-1"],
+                )
+                self.assertEqual(
+                    [
+                        c.kwargs["writer_id"]
+                        for c in mgr.send_chunk_ready.call_args_list
+                    ],
+                    ["decode-0", "decode-1"],
+                )
+                self.assertEqual(
+                    [c.args[0] for c in mgr.send_aux.call_args_list],
+                    ["decode-0", "decode-1"] if is_last_chunk else [],
+                )
+                if is_last_chunk:
+                    mgr.conclude_transfer.assert_called_once_with(
+                        bootstrap_room=room, status=KVPoll.Success
+                    )
+                    self.assertNotIn(room, mgr.transfer_infos)
+                    self.assertNotIn(room, mgr._staging_outstanding)
+                else:
+                    mgr.conclude_transfer.assert_not_called()
+                    self.assertEqual(mgr._staging_outstanding[room], 0)
+                self.assertFalse(chunk.staging_counted)
+
     def test_early_send_wait_event_is_synchronized_before_the_staging_gather(self):
         """With staging on, the wait precedes the staging strategy build.
 
